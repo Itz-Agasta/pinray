@@ -245,7 +245,7 @@ impl VideoBackend for WgcVideoBackend {
                         };
 
                         let time_ns = match frame.SystemRelativeTime() {
-                            Ok(time) => time.Duration * 100,
+                            Ok(time) => time.duration * 100,
                             Err(error) => {
                                 warn!("wgc SystemRelativeTime failed: {error}");
                                 let _ = frame.Close();
@@ -322,7 +322,7 @@ impl VideoBackend for WgcVideoBackend {
         // Windows 11 only; elsewhere `accept_frame` carries the rate limit.
         if let Some(interval_ns) = self.min_frame_interval_ns
             && let Err(error) = session.SetMinUpdateInterval(TimeSpan {
-                Duration: interval_ns / 100,
+                duration: interval_ns / 100,
             })
         {
             debug!("SetMinUpdateInterval unavailable (non-fatal): {error}");
