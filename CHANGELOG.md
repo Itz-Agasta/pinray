@@ -8,7 +8,7 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- **`start()` no longer leaves video running when audio fails to start** ([#33]). Video is stopped before the audio error is returned, so the session is fully stopped and you can call `start()` again.
+- **`start()` no longer leaves video running when audio fails to start** ([#33]). Video is stopped before the audio error is returned, and you can call `start()` again. If stopping video fails too, that error is logged.
 
 ## [0.2.9] - 2026-11-02
 

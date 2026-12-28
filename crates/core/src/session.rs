@@ -80,7 +80,8 @@ impl CaptureSession {
     /// # Errors
     ///
     /// Returns the backend's error if either stream fails to start. The
-    /// session is then stopped, and `start` can be called again.
+    /// session is then not running, and `start` can be called again. If
+    /// stopping video fails too, that error is only logged.
     #[instrument(skip(self), fields(backend = ?self.backend_info.kind))]
     pub fn start(&mut self) -> Result<()> {
         if self.running {
@@ -458,10 +459,10 @@ mod tests {
             Ok(())
         }
         fn stop(&mut self) -> Result<()> {
-            self.running.store(false, Ordering::Relaxed);
             if self.stop_fails {
                 return Err(PinrayError::BackendUnavailable("video stop failed".into()));
             }
+            self.running.store(false, Ordering::Relaxed);
             Ok(())
         }
         fn next_event(&mut self, timeout: Option<Duration>) -> Result<CaptureEvent> {
@@ -509,7 +510,7 @@ mod tests {
                 session.start(),
                 Err(PinrayError::Unsupported(message)) if message == "audio start failed"
             ));
-            assert!(!video_running.load(Ordering::Relaxed));
+            assert_eq!(video_running.load(Ordering::Relaxed), stop_fails);
             assert!(!session.is_running());
 
             // The session is still usable.
