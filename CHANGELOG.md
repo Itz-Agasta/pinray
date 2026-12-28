@@ -6,6 +6,10 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`start()` no longer leaves video running when audio fails to start** ([#33]). Video is stopped before the audio error is returned, so the session is fully stopped and you can call `start()` again.
+
 ## [0.2.9] - 2026-11-02
 
 Windows audio now drops stale packets instead of fresh ones when you fall
@@ -248,3 +252,4 @@ repository, so it is deliberately left undocumented here.
 [#36]: https://github.com/Itz-Agasta/pinray/issues/36
 [#38]: https://github.com/Itz-Agasta/pinray/pull/38
 [#40]: https://github.com/Itz-Agasta/pinray/pull/40
+[#33]: https://github.com/Itz-Agasta/pinray/issues/33

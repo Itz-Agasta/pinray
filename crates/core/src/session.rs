@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use tracing::{debug, instrument};
+use tracing::{debug, instrument, warn};
 
 use crate::{
     audio::AudioFrame,
@@ -74,14 +74,13 @@ impl CaptureSession {
 
     /// Starts capturing. Does nothing if already running.
     ///
-    /// Starts the video backend first, then audio.
+    /// Starts the video backend first, then audio. If audio fails to start,
+    /// video is stopped again.
     ///
     /// # Errors
     ///
-    /// Returns the backend's error if either stream fails to start. If audio
-    /// fails after video started, video is left running and
-    /// [`stop`](Self::stop) won't release it (the session isn't marked as
-    /// running); drop the session instead.
+    /// Returns the backend's error if either stream fails to start. The
+    /// session is then stopped, and `start` can be called again.
     #[instrument(skip(self), fields(backend = ?self.backend_info.kind))]
     pub fn start(&mut self) -> Result<()> {
         if self.running {
@@ -92,8 +91,15 @@ impl CaptureSession {
             video.start()?;
         }
 
-        if let Some(audio) = self.audio_backend.as_mut() {
-            audio.start()?;
+        if let Some(audio) = self.audio_backend.as_mut()
+            && let Err(error) = audio.start()
+        {
+            if let Some(video) = self.video_backend.as_mut()
+                && let Err(stop_error) = video.stop()
+            {
+                warn!(%stop_error, "failed to stop video after audio failed to start");
+            }
+            return Err(error);
         }
 
         self.running = true;
@@ -335,6 +341,8 @@ impl SessionBuilder {
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::time::Duration;
 
     use super::{CaptureSession, SessionBuilder};
@@ -432,6 +440,82 @@ mod tests {
             ));
             session.stop().unwrap();
             assert!(!session.is_running());
+        }
+    }
+
+    /// Video backend that records whether it is running and can fail to stop.
+    struct TrackedVideo {
+        running: Arc<AtomicBool>,
+        stop_fails: bool,
+    }
+
+    impl VideoBackend for TrackedVideo {
+        fn info(&self) -> BackendInfo {
+            mock_info()
+        }
+        fn start(&mut self) -> Result<()> {
+            self.running.store(true, Ordering::Relaxed);
+            Ok(())
+        }
+        fn stop(&mut self) -> Result<()> {
+            self.running.store(false, Ordering::Relaxed);
+            if self.stop_fails {
+                return Err(PinrayError::BackendUnavailable("video stop failed".into()));
+            }
+            Ok(())
+        }
+        fn next_event(&mut self, timeout: Option<Duration>) -> Result<CaptureEvent> {
+            Err(PinrayError::Timeout(timeout.unwrap_or_default()))
+        }
+    }
+
+    /// Audio backend whose first `start` fails.
+    struct FailsOnceAudio(AtomicUsize);
+
+    impl AudioBackend for FailsOnceAudio {
+        fn info(&self) -> BackendInfo {
+            mock_info()
+        }
+        fn start(&mut self) -> Result<()> {
+            match self.0.fetch_add(1, Ordering::Relaxed) {
+                0 => Err(PinrayError::Unsupported("audio start failed".into())),
+                _ => Ok(()),
+            }
+        }
+        fn stop(&mut self) -> Result<()> {
+            Ok(())
+        }
+        fn next_audio(&mut self, timeout: Option<Duration>) -> Result<AudioFrame> {
+            Err(PinrayError::Timeout(timeout.unwrap_or_default()))
+        }
+    }
+
+    #[test]
+    fn failed_audio_start_stops_video() {
+        for stop_fails in [false, true] {
+            let video_running = Arc::new(AtomicBool::new(false));
+            let bundle = BackendBundle {
+                info: mock_info(),
+                video: Some(Box::new(TrackedVideo {
+                    running: Arc::clone(&video_running),
+                    stop_fails,
+                })),
+                audio: Some(Box::new(FailsOnceAudio(AtomicUsize::new(0)))),
+            };
+            let mut session = CaptureSession::new(SessionConfig::default(), bundle);
+
+            // The audio error is returned even if stopping video fails too.
+            assert!(matches!(
+                session.start(),
+                Err(PinrayError::Unsupported(message)) if message == "audio start failed"
+            ));
+            assert!(!video_running.load(Ordering::Relaxed));
+            assert!(!session.is_running());
+
+            // The session is still usable.
+            session.start().unwrap();
+            assert!(video_running.load(Ordering::Relaxed));
+            assert!(session.is_running());
         }
     }
 

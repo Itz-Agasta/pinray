@@ -188,7 +188,6 @@ All of these are re-exported at the crate root (`pinray::VideoFrame`, etc.). `Se
 
 ## Other known issues
 
-- If audio fails to start, `start()` leaves video running and `stop()` won't release it; drop the session (#33)
 - Audio queues are bounded: Linux and Windows drop the oldest packets, macOS drops new ones
 
 ## Docs
